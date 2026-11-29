@@ -27,6 +27,7 @@ import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.Servo;
 import com.qualcomm.robotcore.hardware.VoltageSensor;
+import com.qualcomm.robotcore.util.ElapsedTime;
 
 @Configurable
 @Autonomous(name = "Blue-Right-Autonomous")
@@ -35,10 +36,14 @@ public class BlueRightAuto extends OpMode {
     private DcMotorEx stage1IntakeMotor, stage2IntakeMotor, flywheelMotor;
     private Servo leftFootServo, rightFootServo, wedgeServo;
 
-    public static double targetVelocity = 1080;
-    public static double toleranceFractionHigh = 0.02;
+    public static double targetPower = 0.47;
+    public static double firstShotDelaySeconds = 5;
+    public static double shootingDuration = 3;
 
-    public static double shootingDuration = 10;
+    public static double velocitykP = 5;
+    public static double velocitykI = 0.2;
+    public static double velocitykD = 2;
+    public static double velocitykF = 1 / 2800;
 
     public static double[] footPositions = { 0.12, 0.0 }; // { Extended, Retracted }
 
@@ -47,13 +52,13 @@ public class BlueRightAuto extends OpMode {
 
     private final Pose startPose = poseFactory.of(83, 128, 270);
 
-    private final Pose shot1Pose = poseFactory.of(84, 116, 270);
-    private final Pose shot2Pose = poseFactory.of(84, 20, 90);
+    private final Pose shot1Pose = poseFactory.of(84, 122, 270);
+    private final Pose shot2Pose = poseFactory.of(84, 12, 90);
 
     private final Pose intake01Pose = poseFactory.of(120, 129, 0);
     private final Pose intake02Pose = poseFactory.of(124, 129, 0);
     private final Pose intake03Pose = poseFactory.of(128, 129, 0);
-    private final Pose intake04Pose = poseFactory.of(132, 129, 0);
+    private final Pose intake04Pose = poseFactory.of(133, 129, 0);
     private final Pose intake2Pose = poseFactory.of(95, 16, 270);
     private final Pose intake2MidPose = poseFactory.of(95, 24, 270);
 
@@ -86,25 +91,20 @@ public class BlueRightAuto extends OpMode {
                 .setEnd(endCondition -> { stage1IntakeMotor.setPower(0); });
     }
 
-    private Command shootSequence() {
-
-        long startTime = System.nanoTime();
+    private Command shootSequence(double delaySeconds) {
+        final ElapsedTime timer = new ElapsedTime();
 
         return Command.build()
-                .setStart(() -> {
-                    leftFootServo.setPosition(footPositions[0]);
-                    rightFootServo.setPosition(footPositions[0]);
-
-                    stage1IntakeMotor.setPower(1);
-                })
+                .setStart(timer::reset)
                 .setExecute(() -> {
-                    double flywheelVelocity = flywheelMotor.getVelocity();
-                    boolean velocityInRange = flywheelVelocity >= targetVelocity && flywheelVelocity < targetVelocity * (1 + toleranceFractionHigh);
-
-                    if (velocityInRange) stage2IntakeMotor.setPower(1);
-                    else stage2IntakeMotor.setPower(0);
+                    if (timer.seconds() >= delaySeconds) {
+                        leftFootServo.setPosition(footPositions[0]);
+                        rightFootServo.setPosition(footPositions[0]);
+                        stage1IntakeMotor.setPower(1);
+                        stage2IntakeMotor.setPower(1);
+                    }
                 })
-                .setDone(() -> System.nanoTime() / 1e9 - startTime >= shootingDuration)
+                .setDone(() -> timer.seconds() >= delaySeconds + shootingDuration)
                 .setEnd(endCondition -> {
                     stage1IntakeMotor.setPower(0);
                     stage2IntakeMotor.setPower(0);
@@ -117,7 +117,7 @@ public class BlueRightAuto extends OpMode {
     private Command autonomousRoutine() {
         return sequential(
                 follow(follower, score1()),
-                shootSequence(),
+                shootSequence(firstShotDelaySeconds),
 
                 follow(follower, intake0()),
                 race(follow(follower, intake01()), runIntake()),
@@ -130,7 +130,7 @@ public class BlueRightAuto extends OpMode {
                 follow(follower, drive1()),
                 follow(follower, drive2()),
                 follow(follower, score3()),
-                shootSequence(),
+                shootSequence(0),
 
                 follow(follower, park())
         );
@@ -150,15 +150,17 @@ public class BlueRightAuto extends OpMode {
 
         leftFootServo = hardwareMap.get(Servo.class, "leftFoot");
         rightFootServo = hardwareMap.get(Servo.class, "rightFoot");
-        wedgeServo = hardwareMap.get(Servo.class, "wedgeServo");
+        wedgeServo = hardwareMap.get(Servo.class, "wedge");
 
         stage1IntakeMotor.setDirection(DcMotorSimple.Direction.REVERSE);
 
+        flywheelMotor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
         flywheelMotor.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
+        flywheelMotor.setVelocityPIDFCoefficients(velocitykP, velocitykI, velocitykD, velocitykF);
     }
 
     @Override
-    public void start() { schedule(autonomousRoutine()); }
+    public void start() { flywheelMotor.setPower(targetPower); schedule(autonomousRoutine()); }
 
     @Override
     public void loop() {
@@ -169,9 +171,8 @@ public class BlueRightAuto extends OpMode {
         telemetry.addData("Y", follower.pose().y());
         telemetry.addData("Heading", Math.toDegrees(follower.pose().heading()));
         telemetry.addData("Follower Mode", follower.mode());
-        telemetry.addData("Flywheel Target Velocity", targetVelocity);
+        telemetry.addData("Flywheel Current Power", flywheelMotor.getPower());
         telemetry.addData("Flywheel Current Velocity", flywheelMotor.getVelocity());
-        telemetry.addData("Flywheel Power", flywheelMotor.getPower());
         telemetry.update();
     }
 }
