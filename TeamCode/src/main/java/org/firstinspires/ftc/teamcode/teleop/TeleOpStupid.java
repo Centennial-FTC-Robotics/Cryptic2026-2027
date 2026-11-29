@@ -10,6 +10,7 @@ import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.IMU;
+import com.qualcomm.robotcore.hardware.PIDFCoefficients;
 import com.qualcomm.robotcore.hardware.Servo;
 import com.qualcomm.robotcore.hardware.VoltageSensor;
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
@@ -20,16 +21,19 @@ import org.firstinspires.ftc.robotcore.external.navigation.UnnormalizedAngleUnit
 @TeleOp(name = "TeleOp-Stupid")
 public class TeleOpStupid extends OpMode {
 
-    public static double flywheelPowerCoefficient = 0.02;
-    public static double flywheelPowerBase = 0.77;
-    public static double flywheelSwitchVoltage = 10;
     public static double targetVelocity = 1080;
     public static double toleranceFractionHigh = 0.02;
 
+    public static double velocitykP = 5;
+    public static double velocitykI = 0.2;
+    public static double velocitykD = 2;
+    public static double velocitykF = 1 / 2800;
+
+    public static double targetPower = 0.47;
+
     public static double[] rightFootPositions = { 0.16, 0.0 };        // { Extended, Retracted }
     public static double[] leftFootPositions = { 0.16, 0.0 };         // { Extended, Retracted }
-    public static double[] compressionPositions = { 1.0, 0.0, 0.5 };  // { Pollen, Nectar, Blocking }
-    public static double[] camPositions = { 0.0, 0.4 };               // { Pollen, Nectar }
+    public static double[] wedgePositions = { 0.0, 0.6 };        // { Extended, Midpoint, Retracted }
 
     public static double inPerTick = 0.00193071191602763;
     public static double forwardPodY = 0;
@@ -41,28 +45,13 @@ public class TeleOpStupid extends OpMode {
     public static double resetY = 141.5;
     public static double resetHeadingDeg = 180;
 
-    public static double centerX = 70.75;
-    public static double centerY = 70.75;
-    public static double aimOffsetDeg = 0;
-    public static double aimKP = 1.0;
-    public static double aimKI = 0.0;
-    public static double aimKD = 0.08;
-    public static double aimIntegralMax = 0.3;
-    public static double aimMinPower = 0.5;
-    public static double aimMaxPower = 1.0;
-    public static double aimToleranceDeg = 0.5;
-
-    private boolean nectarMode = false;
-    private boolean autoAiming = false;
-    private double aimIntegral, aimLastError, aimLastTime;
-    private boolean aimFirstLoop = true;
-
     private DcMotorEx leftFront, rightFront, leftBack, rightBack;
     private DcMotorEx flywheelMotor, stage1IntakeMotor, stage2IntakeMotor;
-    private Servo rightFootServo, leftFootServo, compressionServo, camServo;
+    private Servo rightFootServo, leftFootServo, wedgeServo;
+
     private IMU imu;
-    private GoBildaPinpointDriver pinpoint;
     private TelemetryManager panelsTelemetry;
+
     private VoltageSensor batterySensor;
 
     private double headingOffsetRad;
@@ -84,44 +73,54 @@ public class TeleOpStupid extends OpMode {
 
         rightFootServo = hardwareMap.get(Servo.class, "rightFoot");
         leftFootServo = hardwareMap.get(Servo.class, "leftFoot");
-        compressionServo = hardwareMap.get(Servo.class, "compressionServo");
-        camServo = hardwareMap.get(Servo.class, "camServo");
+        wedgeServo = hardwareMap.get(Servo.class, "wedge");
 
-        rightFront.setDirection(DcMotor.Direction.REVERSE);
-        rightBack.setDirection(DcMotor.Direction.REVERSE);
+        rightFront.setDirection(DcMotorEx.Direction.REVERSE);
+        rightBack.setDirection(DcMotorEx.Direction.REVERSE);
 
-        flywheelMotor.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+        flywheelMotor.setMode(DcMotorEx.RunMode.RUN_USING_ENCODER);
+        flywheelMotor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
+        flywheelMotor.setVelocityPIDFCoefficients(velocitykP, velocitykI, velocitykD, velocitykF);
+        // PIDFCoefficients pidf = flywheelMotor.getPIDFCoefficients(DcMotorEx.RunMode.RUN_USING_ENCODER);
 
         batterySensor = hardwareMap.voltageSensor.iterator().next();
 
         stage1IntakeMotor.setDirection(DcMotor.Direction.REVERSE);
+        stage2IntakeMotor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
 
         leftFront.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
         rightFront.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
         leftBack.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
         rightBack.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
-        stage1IntakeMotor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
 
         imu = hardwareMap.get(IMU.class, "imu");
         imu.initialize(new IMU.Parameters(new RevHubOrientationOnRobot(
                 RevHubOrientationOnRobot.LogoFacingDirection.RIGHT,
                 RevHubOrientationOnRobot.UsbFacingDirection.UP)));
 
-        pinpoint = hardwareMap.get(GoBildaPinpointDriver.class, "pinpoint");
-        double mmPerTick = inPerTick * 25.4;
-        pinpoint.setEncoderResolution(1 / mmPerTick, DistanceUnit.MM);
-        pinpoint.setOffsets(forwardPodY, strafePodX, DistanceUnit.INCH);   // (forward pod sideways, strafe pod forward)
-        pinpoint.setEncoderDirections(GoBildaPinpointDriver.EncoderDirection.FORWARD,    // parallel
-                GoBildaPinpointDriver.EncoderDirection.REVERSED);                        // perpendicular
-        pinpoint.resetPosAndIMU();
+        // pinpoint = hardwareMap.get(GoBildaPinpointDriver.class, "pinpoint");
+        // double mmPerTick = inPerTick * 25.4;
+        // pinpoint.setEncoderResolution(1 / mmPerTick, DistanceUnit.MM);
+        // pinpoint.setOffsets(strafePodX, forwardPodY, DistanceUnit.INCH);
+        // pinpoint.setEncoderDirections(GoBildaPinpointDriver.EncoderDirection.FORWARD, GoBildaPinpointDriver.EncoderDirection.REVERSED);
+        // pinpoint.resetPosAndIMU();
 
-        rawX = 0;
-        rawY = 0;
+        // rawX = 0;
+        // rawY = 0;
         rawHeading = 0;
-        setFieldPose(resetX, resetY, Math.toRadians(resetHeadingDeg));
+        // setFieldPose(resetX, resetY, Math.toRadians(resetHeadingDeg));
         headingOffsetRad = Math.toRadians(resetHeadingDeg);
+
+        wedgeServo.setPosition(wedgePositions[1]);
+
+        // telemetry.addData("Default kP: ", pidf.p);
+        // telemetry.addData("Default kI: ", pidf.i);
+        // telemetry.addData("Default kD: ", pidf.d);
+        // telemetry.addData("Default kF: ", pidf.f);
+        // telemetry.update();
     }
 
+    /*
     private void updatePinpoint() {
         pinpoint.update();
         if (pinpoint.getDeviceStatus() == GoBildaPinpointDriver.DeviceStatus.READY) {
@@ -130,6 +129,7 @@ public class TeleOpStupid extends OpMode {
             rawHeading = pinpoint.getHeading(UnnormalizedAngleUnit.RADIANS);
         }
     }
+    */
 
     private void setFieldPose(double x, double y, double headingRad) {
         worldHeading = headingRad - rawHeading;
@@ -144,10 +144,7 @@ public class TeleOpStupid extends OpMode {
     public void loop() {
         updatePinpoint();
 
-        if (gamepad1.options) {
-            imu.resetYaw();
-            headingOffsetRad = Math.toRadians(driverForwardDeg);
-        }
+        if (gamepad1.options) { imu.resetYaw(); headingOffsetRad = Math.toRadians(driverForwardDeg); }
 
         if (gamepad1.shareWasPressed()) {
             setFieldPose(resetX, resetY, Math.toRadians(resetHeadingDeg));
@@ -167,39 +164,6 @@ public class TeleOpStupid extends OpMode {
         double inputLateral = gamepad1.left_stick_x;
         double yaw = gamepad1.right_stick_x;
 
-        if (gamepad1.xWasPressed()) {
-            autoAiming = true;
-            aimIntegral = 0;
-            aimFirstLoop = true;
-        }
-        if (Math.abs(gamepad1.right_stick_x) > 0.1) autoAiming = false;
-
-        double aimError = 0;
-        double targetHeading = Math.atan2(centerY - poseY, centerX - poseX) + Math.toRadians(aimOffsetDeg);
-        if (autoAiming) {
-            aimError = AngleUnit.normalizeRadians(targetHeading - fieldHeading);
-
-            double now = System.nanoTime() / 1e9;
-            double dt = aimFirstLoop ? 0 : Math.max(now - aimLastTime, 1e-3);
-
-            if (Math.abs(aimError) <= Math.toRadians(aimToleranceDeg)) {
-                autoAiming = false;
-            } else {
-                aimIntegral = Math.max(-aimIntegralMax, Math.min(aimIntegralMax, aimIntegral + aimError * dt));
-                double aimDerivative = aimFirstLoop ? 0 : (aimError - aimLastError) / dt;
-
-                double aimOutput = aimKP * aimError + aimKI * aimIntegral + aimKD * aimDerivative
-                        + Math.signum(aimError) * aimMinPower;
-                aimOutput = Math.max(-aimMaxPower, Math.min(aimMaxPower, aimOutput));
-
-                yaw = -aimOutput;
-            }
-
-            aimLastError = aimError;
-            aimLastTime = now;
-            aimFirstLoop = false;
-        }
-
         double lateral = inputLateral * Math.cos(-driveHeading) - inputAxial * Math.sin(-driveHeading);
         double axial = inputLateral * Math.sin(-driveHeading) + inputAxial * Math.cos(-driveHeading);
 
@@ -212,12 +176,7 @@ public class TeleOpStupid extends OpMode {
         max = Math.max(max, Math.abs(leftBackPower));
         max = Math.max(max, Math.abs(rightBackPower));
 
-        if (max > 1.0) {
-            leftFrontPower /= max;
-            rightFrontPower /= max;
-            leftBackPower /= max;
-            rightBackPower /= max;
-        }
+        if (max > 1.0) { leftFrontPower /= max; rightFrontPower /= max; leftBackPower /= max; rightBackPower /= max; }
 
         leftFront.setPower(leftFrontPower);
         rightFront.setPower(rightFrontPower);
@@ -226,61 +185,56 @@ public class TeleOpStupid extends OpMode {
 
         if (gamepad1.right_trigger > 0.1) { stage1IntakeMotor.setPower(1); }
         else if (gamepad1.left_trigger > 0.1) { stage1IntakeMotor.setPower(-1); stage2IntakeMotor.setPower(-1); }
-        else {
-            stage1IntakeMotor.setPower(0);
-            stage2IntakeMotor.setPower(0);
-        }
+        else { stage1IntakeMotor.setPower(0); stage2IntakeMotor.setPower(0); }
 
-        if (batterySensor.getVoltage() > flywheelSwitchVoltage) flywheelMotor.setPower(flywheelPowerBase);
-        else flywheelMotor.setPower(flywheelPowerBase + batterySensor.getVoltage() * flywheelPowerCoefficient);
+        // if (batterySensor.getVoltage() > flywheelSwitchVoltage) flywheelMotor.setPower(flywheelPowerBase);
+        // else flywheelMotor.setPower(flywheelPowerBase + batterySensor.getVoltage() * flywheelPowerCoefficient);
+
+        // flywheelMotor.setVelocity(targetVelocity);
+        flywheelMotor.setPower(targetPower);
 
         double flywheelVelocity = flywheelMotor.getVelocity();
-        boolean velocityInRange = flywheelVelocity >= targetVelocity
-                && flywheelVelocity <= targetVelocity * (1 + toleranceFractionHigh);
+        boolean velocityInRange = flywheelVelocity >= targetVelocity && flywheelVelocity < targetVelocity * (1 + toleranceFractionHigh);
 
         if (gamepad1.a) {
-
-            leftFront.setPower(0);
-            rightFront.setPower(0);
-            leftBack.setPower(0);
-            rightBack.setPower(0);
-
             rightFootServo.setPosition(rightFootPositions[0]);
             leftFootServo.setPosition(leftFootPositions[0]);
 
-            if (velocityInRange) {
-                stage1IntakeMotor.setPower(1);
-                stage2IntakeMotor.setPower(1);
-            }
+            stage1IntakeMotor.setPower(1);
+            stage2IntakeMotor.setPower(1);
+
+            // if (velocityInRange) stage2IntakeMotor.setPower(1);
         } else {
             rightFootServo.setPosition(rightFootPositions[1]);
             leftFootServo.setPosition(leftFootPositions[1]);
         }
 
-        if (gamepad2.xWasPressed()) nectarMode = !nectarMode;
+        if (gamepad1.dpad_up && wedgeServo.getPosition() != wedgePositions[1]) { wedgeServo.setPosition(wedgePositions[1]); }
+        else if (gamepad1.dpad_up && wedgeServo.getPosition() != wedgePositions[0]) { wedgeServo.setPosition(wedgePositions[0]); }
 
-        compressionServo.setPosition(nectarMode ? compressionPositions[1] : compressionPositions[0]);
-        camServo.setPosition(nectarMode ? camPositions[1] : camPositions[0]);
+        if (gamepad2.y) targetPower = targetPower + 0.01;
+        if (gamepad2.a) targetPower = targetPower - 0.01;
 
-        // Debug
-        // telemetry.addData("Nectar Mode: ", nectarMode);
-        telemetry.addData("Bot Heading (Degrees): ", Math.toDegrees(botHeading));
-        // telemetry.addData("Right Foot Position: ", rightFootServo.getPosition());
-        // telemetry.addData("Left Foot Position: ", leftFootServo.getPosition());
-        telemetry.addData("Flywheel Power", flywheelMotor.getPower());
-        telemetry.addData("Flywheel Current Velocity: ", flywheelVelocity);
+        telemetry.addData("Flywheel Target Velocity", targetVelocity);
+        telemetry.addData("Flywheel Current Velocity: ", flywheelMotor.getVelocity());
+        telemetry.addData("Flywheel kP: ", velocitykP);
+        telemetry.addData("Flywheel kI: ", velocitykI);
+        telemetry.addData("Flywheel kD: ", velocitykD);
+        telemetry.addData("Flywheel kF: ", velocitykF);
+        telemetry.addData("Flywheel Power: ", flywheelMotor.getPower());
+
         telemetry.addData("Battery Voltage", batterySensor.getVoltage());
-        telemetry.addData("flywheelPosition", leftFront.getCurrentPosition());
+        telemetry.addData("Bot Heading (Degrees): ", Math.toDegrees(botHeading));
+        telemetry.addData("Wedge Position: ", wedgeServo.getPosition());
 
+        panelsTelemetry.debug("Flywheel Target Velocity: ", targetVelocity);
+        panelsTelemetry.debug("Flywheel Current Velocity: ", flywheelMotor.getVelocity());
+        panelsTelemetry.addData("Flywheel Power: ", flywheelMotor.getPower());
         panelsTelemetry.debug("Pose X: ", poseX);
         panelsTelemetry.debug("Pose Y: ", poseY);
         panelsTelemetry.debug("Pose Heading (Degrees): ", Math.toDegrees(poseHeading));
         panelsTelemetry.debug("Field Heading (Degrees): ", Math.toDegrees(fieldHeading));
         panelsTelemetry.debug("Pinpoint Status: ", String.valueOf(pinpoint.getDeviceStatus()));
-        // panelsTelemetry.debug("Auto Aiming: ", autoAiming);
-        // panelsTelemetry.debug("AutoAim Target Degrees: ", Math.toDegrees(targetHeading));
-        // panelsTelemetry.debug("Auto Aim Target Error: ", Math.toDegrees(aimError));
         panelsTelemetry.update(telemetry);
-
     }
 }
