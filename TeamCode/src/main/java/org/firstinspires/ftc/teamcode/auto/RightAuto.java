@@ -36,16 +36,16 @@ public class RightAuto extends OpMode {
     private Servo leftFootServo, rightFootServo, wedgeServo;
 
     // Shooter configuration
-    public static double targetVelocity = 1050;
+    public static double targetVelocity = 1040;
 
-    public static double velocitykP = 12;
+    public static double velocitykP = 14;
     public static double velocitykI = 0;
     public static double velocitykD = 3;
     public static double velocitykF = 22;
 
     // Shooting configuration
     public static double firstShotDelaySeconds = 8;
-    public static double shootingDuration = 3;
+    public static double shootingDuration = 4;
 
     // Foot servo positions
     public static double[] rightFootPositions = {0.16, 0.0};
@@ -59,13 +59,13 @@ public class RightAuto extends OpMode {
 
     private final Pose startPose = poseFactory.of(83, 128, 270);
 
-    private final Pose shot1Pose = poseFactory.of(84, 110, 270);
+    private final Pose shot1Pose = poseFactory.of( 84, 110, 270);
     private final Pose shot2Pose = poseFactory.of(84, 24, 90);
 
     private final Pose intake01Pose = poseFactory.of(120, 129, 0);
     private final Pose intake02Pose = poseFactory.of(124, 129, 0);
     private final Pose intake03Pose = poseFactory.of(128, 129, 0);
-    private final Pose intake04Pose = poseFactory.of(134, 129, 0);
+    private final Pose intake04Pose = poseFactory.of(132.5, 129, 0);
 
     private final Pose intake2Pose = poseFactory.of(95, 16, 270);
     private final Pose intake2MidPose = poseFactory.of(95, 24, 270);
@@ -75,8 +75,6 @@ public class RightAuto extends OpMode {
 
     private final Pose park = poseFactory.of(128, 42, 180);
 
-
-    // Paths
     private Path score1() { return line(startPose, shot1Pose).linear(startPose, shot1Pose); }
 
     private Path intake0() { return line(shot1Pose, intake01Pose).linear(shot1Pose, intake01Pose); }
@@ -127,7 +125,7 @@ public class RightAuto extends OpMode {
                         // 0.5 seconds ON, 0.5 seconds OFF
                         double shootingTime = timer.seconds() - delaySeconds;
 
-                        if (shootingTime % 1.0 < 0.5) {
+                        if (shootingTime % 1.0 < 2) {
                             stage2IntakeMotor.setPower(1);
                         }
                         else {
@@ -174,7 +172,7 @@ public class RightAuto extends OpMode {
                 follow(follower, drive2()),
 
                 follow(follower, score3()),
-                shootSequence(0),
+                shootSequence(3),
 
                 follow(follower, park())
         );

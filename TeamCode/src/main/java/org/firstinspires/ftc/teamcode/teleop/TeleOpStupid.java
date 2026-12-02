@@ -198,20 +198,15 @@ public class TeleOpStupid extends OpMode {
                 aWasPressed = true;
             }
 
-            // Stage 2 pulses every second:
-            // 0.5 seconds ON, 0.5 seconds OFF
-            if (shotTimer.seconds() % 1.0 < 0.5) {
-                stage2IntakeMotor.setPower(1);
-            }
-            else {
-                stage2IntakeMotor.setPower(0);
-            }
+            stage2IntakeMotor.setPower(1);
 
         }
         else {
 
             rightFootServo.setPosition(rightFootPositions[1]);
             leftFootServo.setPosition(leftFootPositions[1]);
+
+            stage2IntakeMotor.setPower(0);
 
             aWasPressed = false;
         }
