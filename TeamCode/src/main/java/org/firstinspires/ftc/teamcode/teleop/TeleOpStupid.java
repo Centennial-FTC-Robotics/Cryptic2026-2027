@@ -19,12 +19,12 @@ import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 @TeleOp(name = "TeleOp-Stupid")
 public class TeleOpStupid extends OpMode {
 
-    public static double targetVelocity = 1050;
+    public static double targetVelocity = 1140;
 
-    public static double velocitykP = 12;
-    public static double velocitykI = 0;
-    public static double velocitykD = 2.5;
-    public static double velocitykF = 22;
+    public static double velocitykP = 45;
+    public static double velocitykI = 1.75;
+    public static double velocitykD = 8;
+    public static double velocitykF = 24;
 
     public static double[] rightFootPositions = {0.16, 0.0};
     public static double[] leftFootPositions = {0.16, 0.0};
@@ -43,16 +43,11 @@ public class TeleOpStupid extends OpMode {
 
     private double headingOffsetRad;
 
-    // Shooting sequence timer
-    private ElapsedTime shotTimer = new ElapsedTime();
-    private boolean aWasPressed = false;
-
     @Override
     public void init() {
 
         panelsTelemetry = PanelsTelemetry.INSTANCE.getTelemetry();
 
-        // Hardware mapping
         leftFront = hardwareMap.get(DcMotorEx.class, "leftFront");
         rightFront = hardwareMap.get(DcMotorEx.class, "rightFront");
         leftBack = hardwareMap.get(DcMotorEx.class, "leftBack");
@@ -66,15 +61,14 @@ public class TeleOpStupid extends OpMode {
         leftFootServo = hardwareMap.get(Servo.class, "leftFoot");
         wedgeServo = hardwareMap.get(Servo.class, "wedge");
 
-        // Motor directions
-        rightFront.setDirection(DcMotor.Direction.REVERSE);
-        rightBack.setDirection(DcMotor.Direction.REVERSE);
+        rightFront.setDirection(DcMotorEx.Direction.REVERSE);
+        rightBack.setDirection(DcMotorEx.Direction.REVERSE);
 
-        stage1IntakeMotor.setDirection(DcMotor.Direction.REVERSE);
+        stage1IntakeMotor.setDirection(DcMotorEx.Direction.REVERSE);
 
-        // Flywheel configuration
-        flywheelMotor.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
-        flywheelMotor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
+        flywheelMotor.setMode(DcMotorEx.RunMode.RUN_USING_ENCODER);
+        flywheelMotor.setZeroPowerBehavior(DcMotorEx.ZeroPowerBehavior.FLOAT);
+        flywheelMotor.setDirection(DcMotorEx.Direction.REVERSE);
 
         flywheelMotor.setVelocityPIDFCoefficients(
                 velocitykP,
@@ -114,36 +108,22 @@ public class TeleOpStupid extends OpMode {
     @Override
     public void loop() {
 
-        // Reset field-centric heading
-        if (gamepad1.options) {
-            imu.resetYaw();
-            headingOffsetRad = Math.toRadians(driverForwardDeg);
-        }
-
         if (gamepad1.shareWasPressed()) {
             imu.resetYaw();
             headingOffsetRad = Math.toRadians(driverForwardDeg);
         }
 
-        // Field-centric driving
-        double botHeading = imu.getRobotYawPitchRollAngles()
-                .getYaw(AngleUnit.RADIANS);
-
-        double fieldHeading = AngleUnit.normalizeRadians(
-                botHeading + headingOffsetRad
-        );
-
+        double botHeading = imu.getRobotYawPitchRollAngles().getYaw(AngleUnit.RADIANS);
+        double fieldHeading = AngleUnit.normalizeRadians(botHeading + headingOffsetRad);
         double driveHeading = fieldHeading - Math.toRadians(driverForwardDeg);
 
         double inputAxial = -gamepad1.left_stick_y;
         double inputLateral = gamepad1.left_stick_x;
         double yaw = gamepad1.right_stick_x;
 
-        double lateral = inputLateral * Math.cos(-driveHeading)
-                - inputAxial * Math.sin(-driveHeading);
+        double lateral = inputLateral * Math.cos(-driveHeading) - inputAxial * Math.sin(-driveHeading);
 
-        double axial = inputLateral * Math.sin(-driveHeading)
-                + inputAxial * Math.cos(-driveHeading);
+        double axial = inputLateral * Math.sin(-driveHeading) + inputAxial * Math.cos(-driveHeading);
 
         double leftFrontPower = axial + lateral + yaw;
         double rightFrontPower = axial - lateral - yaw;
@@ -167,37 +147,18 @@ public class TeleOpStupid extends OpMode {
         leftBack.setPower(leftBackPower);
         rightBack.setPower(rightBackPower);
 
-        // Intake controls
-        if (gamepad1.right_trigger > 0.1) {
-            stage1IntakeMotor.setPower(1);
-        }
-        else if (gamepad1.left_trigger > 0.1) {
-            stage1IntakeMotor.setPower(-1);
-            stage2IntakeMotor.setPower(-1);
-        }
-        else {
-            stage1IntakeMotor.setPower(0);
-            stage2IntakeMotor.setPower(0);
-        }
+        if (gamepad1.right_trigger > 0.1) { stage1IntakeMotor.setPower(1); }
+        else if (gamepad1.left_trigger > 0.1) { stage1IntakeMotor.setPower(-1); stage2IntakeMotor.setPower(-1); }
+        else { stage1IntakeMotor.setPower(0); stage2IntakeMotor.setPower(0); }
 
-        // Flywheel velocity control
         flywheelMotor.setVelocity(targetVelocity);
 
-        // Shooting sequence
         if (gamepad1.a) {
 
             rightFootServo.setPosition(rightFootPositions[0]);
             leftFootServo.setPosition(leftFootPositions[0]);
 
-            // Stage 1 runs continuously
             stage1IntakeMotor.setPower(1);
-
-            // Reset timer when A is initially pressed
-            if (!aWasPressed) {
-                shotTimer.reset();
-                aWasPressed = true;
-            }
-
             stage2IntakeMotor.setPower(1);
 
         }
@@ -208,7 +169,7 @@ public class TeleOpStupid extends OpMode {
 
             stage2IntakeMotor.setPower(0);
 
-            aWasPressed = false;
+
         }
 
         // Wedge controls
