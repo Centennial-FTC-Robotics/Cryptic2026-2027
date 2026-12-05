@@ -11,7 +11,6 @@ import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.IMU;
 import com.qualcomm.robotcore.hardware.Servo;
 import com.qualcomm.robotcore.hardware.VoltageSensor;
-import com.qualcomm.robotcore.util.ElapsedTime;
 
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 
@@ -20,9 +19,10 @@ import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 public class TeleOpStupid extends OpMode {
 
     public static double targetVelocity = 1140;
+    public static double shootPower = 1;
 
-    public static double velocitykP = 45;
-    public static double velocitykI = 1.75;
+    public static double velocitykP = 20;
+    public static double velocitykI = 0;
     public static double velocitykD = 8;
     public static double velocitykF = 24;
 
@@ -45,7 +45,6 @@ public class TeleOpStupid extends OpMode {
 
     @Override
     public void init() {
-
         panelsTelemetry = PanelsTelemetry.INSTANCE.getTelemetry();
 
         leftFront = hardwareMap.get(DcMotorEx.class, "leftFront");
@@ -77,19 +76,14 @@ public class TeleOpStupid extends OpMode {
                 velocitykF
         );
 
-        // Intake configuration
         stage2IntakeMotor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
 
-        // Drivetrain configuration
         leftFront.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
         rightFront.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
         leftBack.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
         rightBack.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
 
-        // Battery voltage
         batterySensor = hardwareMap.voltageSensor.iterator().next();
-
-        // IMU configuration
         imu = hardwareMap.get(IMU.class, "imu");
 
         imu.initialize(new IMU.Parameters(
@@ -100,18 +94,18 @@ public class TeleOpStupid extends OpMode {
         ));
 
         headingOffsetRad = Math.toRadians(driverForwardDeg);
-
-        // Initial servo position
         wedgeServo.setPosition(wedgePositions[1]);
     }
 
     @Override
     public void loop() {
-
         if (gamepad1.shareWasPressed()) {
             imu.resetYaw();
             headingOffsetRad = Math.toRadians(driverForwardDeg);
         }
+
+
+
 
         double botHeading = imu.getRobotYawPitchRollAngles().getYaw(AngleUnit.RADIANS);
         double fieldHeading = AngleUnit.normalizeRadians(botHeading + headingOffsetRad);
@@ -154,41 +148,32 @@ public class TeleOpStupid extends OpMode {
         flywheelMotor.setVelocity(targetVelocity);
 
         if (gamepad1.a) {
-
             rightFootServo.setPosition(rightFootPositions[0]);
             leftFootServo.setPosition(leftFootPositions[0]);
 
             stage1IntakeMotor.setPower(1);
             stage2IntakeMotor.setPower(1);
 
+            flywheelMotor.setPower(shootPower);
         }
         else {
-
             rightFootServo.setPosition(rightFootPositions[1]);
             leftFootServo.setPosition(leftFootPositions[1]);
 
             stage2IntakeMotor.setPower(0);
-
-
+            flywheelMotor.setVelocity(targetVelocity);
         }
 
-        // Wedge controls
-        if (gamepad1.dpad_up && wedgeServo.getPosition() != wedgePositions[1]) {
-            wedgeServo.setPosition(wedgePositions[1]);
-        }
-        else if (gamepad1.dpad_up && wedgeServo.getPosition() != wedgePositions[0]) {
-            wedgeServo.setPosition(wedgePositions[0]);
-        }
+        if (gamepad1.dpad_up && wedgeServo.getPosition() != wedgePositions[1]) { wedgeServo.setPosition(wedgePositions[1]); }
+        else if (gamepad1.dpad_up && wedgeServo.getPosition() != wedgePositions[0]) { wedgeServo.setPosition(wedgePositions[0]); }
 
-        // Flywheel telemetry
         double currentVelocity = flywheelMotor.getVelocity();
         double velocityError = targetVelocity - currentVelocity;
 
         telemetry.addData("Flywheel Target Velocity", targetVelocity);
         telemetry.addData("Flywheel Current Velocity", currentVelocity);
         telemetry.addData("Flywheel Velocity Error", velocityError);
-        telemetry.addData("Flywheel On Target",
-                Math.abs(velocityError) < 20);
+        telemetry.addData("Flywheel On Target", Math.abs(velocityError) < 20);
 
         telemetry.addData("Flywheel kP", velocitykP);
         telemetry.addData("Flywheel kI", velocitykI);
@@ -196,12 +181,10 @@ public class TeleOpStupid extends OpMode {
         telemetry.addData("Flywheel kF", velocitykF);
         telemetry.addData("Flywheel Power", flywheelMotor.getPower());
 
-        // General telemetry
         telemetry.addData("Battery Voltage", batterySensor.getVoltage());
         telemetry.addData("Bot Heading (Degrees)", Math.toDegrees(botHeading));
         telemetry.addData("Wedge Position", wedgeServo.getPosition());
 
-        // Panels telemetry
         panelsTelemetry.debug("Flywheel Target Velocity", targetVelocity);
         panelsTelemetry.debug("Flywheel Current Velocity", currentVelocity);
         panelsTelemetry.debug("Flywheel Velocity Error", velocityError);
