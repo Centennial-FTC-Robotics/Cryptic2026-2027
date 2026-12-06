@@ -31,6 +31,7 @@ public class TeleOpStupid extends OpMode {
     public static double[] wedgePositions = {0.0, 0.6};
 
     public static double driverForwardDeg = 180;
+    public static double slowModeCoefficient = 0.45;
 
     private DcMotorEx leftFront, rightFront, leftBack, rightBack;
     private DcMotorEx flywheelMotor, stage1IntakeMotor, stage2IntakeMotor;
@@ -42,6 +43,9 @@ public class TeleOpStupid extends OpMode {
     private VoltageSensor batterySensor;
 
     private double headingOffsetRad;
+
+    private boolean feetToggled = false;
+    private boolean wedgeToggled = false;
 
     @Override
     public void init() {
@@ -104,8 +108,7 @@ public class TeleOpStupid extends OpMode {
             headingOffsetRad = Math.toRadians(driverForwardDeg);
         }
 
-
-
+        if (gamepad1.bWasPressed()) { feetToggled = !feetToggled; }
 
         double botHeading = imu.getRobotYawPitchRollAngles().getYaw(AngleUnit.RADIANS);
         double fieldHeading = AngleUnit.normalizeRadians(botHeading + headingOffsetRad);
@@ -136,10 +139,22 @@ public class TeleOpStupid extends OpMode {
             rightBackPower /= max;
         }
 
-        leftFront.setPower(leftFrontPower);
-        rightFront.setPower(rightFrontPower);
-        leftBack.setPower(leftBackPower);
-        rightBack.setPower(rightBackPower);
+        if (gamepad1.left_bumper) {
+            leftFront.setPower(leftFrontPower * slowModeCoefficient);
+            rightFront.setPower(rightFrontPower * slowModeCoefficient);
+            leftBack.setPower(leftBackPower * slowModeCoefficient);
+            rightBack.setPower(rightBackPower * slowModeCoefficient);
+        } else if (leftFootServo.getPosition() == leftFootPositions[0]) {
+            leftFront.setPower(0);
+            rightFront.setPower(0);
+            leftBack.setPower(0);
+            rightBack.setPower(0);
+        } else {
+            leftFront.setPower(leftFrontPower);
+            rightFront.setPower(rightFrontPower);
+            leftBack.setPower(leftBackPower);
+            rightBack.setPower(rightBackPower);
+        }
 
         if (gamepad1.right_trigger > 0.1) { stage1IntakeMotor.setPower(1); }
         else if (gamepad1.left_trigger > 0.1) { stage1IntakeMotor.setPower(-1); stage2IntakeMotor.setPower(-1); }
@@ -147,25 +162,24 @@ public class TeleOpStupid extends OpMode {
 
         flywheelMotor.setVelocity(targetVelocity);
 
-        if (gamepad1.a) {
-            rightFootServo.setPosition(rightFootPositions[0]);
-            leftFootServo.setPosition(leftFootPositions[0]);
+        boolean feetOut = gamepad1.a || feetToggled;
+        rightFootServo.setPosition(feetOut ? rightFootPositions[0] : rightFootPositions[1]);
+        leftFootServo.setPosition(feetOut ? leftFootPositions[0] : leftFootPositions[1]);
 
+        if (gamepad1.a) {
             stage1IntakeMotor.setPower(1);
             stage2IntakeMotor.setPower(1);
-
             flywheelMotor.setPower(shootPower);
         }
         else {
-            rightFootServo.setPosition(rightFootPositions[1]);
-            leftFootServo.setPosition(leftFootPositions[1]);
-
             stage2IntakeMotor.setPower(0);
             flywheelMotor.setVelocity(targetVelocity);
         }
 
-        if (gamepad1.dpad_up && wedgeServo.getPosition() != wedgePositions[1]) { wedgeServo.setPosition(wedgePositions[1]); }
-        else if (gamepad1.dpad_up && wedgeServo.getPosition() != wedgePositions[0]) { wedgeServo.setPosition(wedgePositions[0]); }
+        if (gamepad1.dpadUpWasPressed()) {
+            wedgeToggled = !wedgeToggled;
+            wedgeServo.setPosition(wedgeToggled ? wedgePositions[0] : wedgePositions[1]);
+        }
 
         double currentVelocity = flywheelMotor.getVelocity();
         double velocityError = targetVelocity - currentVelocity;
