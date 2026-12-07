@@ -55,7 +55,7 @@ public class LeftAutoShoot extends OpMode {
 
     private static final Pose startPose = poseFactory.of(118, 6, 90);
     private static final Pose drive1Pose = poseFactory.of(118, 24, 90);
-    private static final Pose shot1Pose = poseFactory.of(84, 16, 90);
+    private static final Pose shot1Pose = poseFactory.of(84, 18, 90);
     private static final Pose parkPose = poseFactory.of(128, 42, 180);
 
     private Path score1()   { return curve(startPose, drive1Pose, shot1Pose).linear(startPose, shot1Pose); }
